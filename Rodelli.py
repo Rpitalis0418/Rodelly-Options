@@ -130,7 +130,7 @@ if not check_password():
 if 'current_holdings' not in st.session_state:
     st.session_state.current_holdings = []
 
-st.title("Rodelli's Ultimate Options Scanner")
+st.title("Rodelly's Ultimate Options Scanner")
 st.write("Automatically scans the S&P 500 and SmallCap 600 to find the most highly traded options in your price range. Ranked by highest call volume.")
 st.divider()
 
