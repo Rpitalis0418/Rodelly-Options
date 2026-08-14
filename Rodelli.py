@@ -25,16 +25,33 @@ def check_password():
     else:
         return True
 
-@st.cache_data(ttl=86400) # Cache the list for 24 hours so it doesn't download on every click
-def get_sp500_tickers():
-    """Automatically fetches the S&P 500 tickers from Wikipedia."""
+@st.cache_data(ttl=86400) # Cache the list for 24 hours
+def get_largecap_tickers():
+    """Automatically fetches both the S&P 500 and Nasdaq-100 tickers and combines them."""
+    tickers = set()
+    
+    # 1. Fetch S&P 500
     try:
-        url = 'https://en.wikipedia.org/wiki/List_of_S%26P_500_companies'
-        table = pd.read_html(url)[0]
-        return table['Symbol'].astype(str).tolist()
+        url_sp = 'https://en.wikipedia.org/wiki/List_of_S%26P_500_companies'
+        table_sp = pd.read_html(url_sp)[0]
+        sp500_tickers = table_sp['Symbol'].astype(str).tolist()
+        tickers.update(sp500_tickers)
     except Exception:
-        # Fallback list if Wikipedia changes its formatting
-        return ["F", "SOFI", "CCL", "PFE", "SNAP", "UBER", "PLTR", "AAPL", "BAC", "T"]
+        # Fallback list if the fetch fails
+        tickers.update(["F", "SOFI", "CCL", "PFE", "SNAP", "UBER", "PLTR", "AAPL", "BAC", "T"])
+        
+    # 2. Fetch Nasdaq-100
+    try:
+        url_ndx = 'https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies'
+        # The Nasdaq-100 table uses 'Ticker' as the column name
+        table_ndx = pd.read_html(url_ndx, match='Ticker')[0]
+        ndx_tickers = table_ndx['Ticker'].astype(str).tolist()
+        tickers.update(ndx_tickers)
+    except Exception:
+        pass
+        
+    # Convert the merged set back into a list and return it
+    return list(tickers)
 
 @st.cache_data(ttl=86400)
 def get_smallcap_tickers():
@@ -91,10 +108,9 @@ def scan_stocks_for_calls(tickers, min_price, max_price, progress_bar, status_te
             opt_chain = ticker.option_chain(nearest_expiry)
             
             if not opt_chain.calls.empty:
-                # Sum the volume of all calls to gauge liquidity (the "best" options have high volume)
+                # Sum the volume of all calls to gauge liquidity
                 total_call_volume = opt_chain.calls['volume'].sum()
                 
-                # Only include stocks that actually have trading activity today
                 if total_call_volume > 0:
                     stock_data = {
                         "Ticker": ticker_symbol,
@@ -111,7 +127,7 @@ def scan_stocks_for_calls(tickers, min_price, max_price, progress_bar, status_te
         except Exception:
             pass
             
-    # Convert to DataFrame and sort by the Best Options (Highest Volume)
+    # Convert to DataFrame and sort by the Highest Volume
     df = pd.DataFrame(valid_stocks)
     if not df.empty:
         df = df.sort_values(by="Call Volume", ascending=False).reset_index(drop=True)
@@ -130,26 +146,23 @@ if not check_password():
 if 'current_holdings' not in st.session_state:
     st.session_state.current_holdings = []
 
-st.title("Rodelly's Ultimate Options Scanner")
-st.write("Automatically scans the S&P 500 and SmallCap 600 to find the most highly traded options in your price range. Ranked by highest call volume.")
+st.title("Rodelli's Ultimate Options Scanner")
+st.write("Automatically scans the S&P 500, Nasdaq-100, and SmallCap 600 to find the most highly traded options in your price range. Ranked by highest call volume.")
 st.divider()
 
 # --- SECTION 1: STANDARD OPTIONS SCANNER ---
-st.header("1. Run the Options Scanner (S&P 500)")
-st.write("Automatically scans the 500 largest US companies for stocks priced between **$8 and $60**.")
+st.header("1. Run the Options Scanner (S&P 500 & Nasdaq-100)")
+st.write("Automatically scans the largest US companies across both major indexes for stocks priced between **$8 and $60**.")
 
-if st.button("Auto-Scan S&P 500", type="primary"):
-    # 1. Fetch the tickers automatically
-    with st.spinner("Downloading S&P 500 list from Wikipedia..."):
-        sp500_tickers = get_sp500_tickers()
+if st.button("Auto-Scan S&P 500 & Nasdaq", type="primary"):
+    with st.spinner("Downloading lists from Wikipedia..."):
+        largecap_tickers = get_largecap_tickers()
     
-    # 2. Setup UI elements for the progress bar
     progress_bar = st.progress(0)
     status_text = st.empty()
     
-    # 3. Run the scan
     results_df = scan_stocks_for_calls(
-        tickers=sp500_tickers, 
+        tickers=largecap_tickers, 
         min_price=8.0, 
         max_price=60.0, 
         progress_bar=progress_bar, 
@@ -157,7 +170,6 @@ if st.button("Auto-Scan S&P 500", type="primary"):
         is_microcap=False
     )
     
-    # 4. Clean up UI and display results
     status_text.empty()
     progress_bar.empty()
     
@@ -230,7 +242,6 @@ if uploaded_file is not None:
             portfolio = portfolio_df.dropna(subset=['Symbol']).copy()
             st.success("Robinhood file loaded successfully! You can now run the scanners above.")
             
-            # Save holdings to session state
             st.session_state.current_holdings = portfolio['Symbol'].tolist()
             
             with st.expander("View Current Portfolio Snapshot"):
